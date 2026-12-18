@@ -408,8 +408,9 @@ export default function App() {
   };
 
   const handleDeleteReceipt = async (id: string): Promise<boolean> => {
-    setReceipts(prev => prev.filter(r => r.id !== id));
-    const success = await deleteReceiptFromFirestore(id);
+    const target = receipts.find(r => r.id === id || r.receiptNo === id);
+    setReceipts(prev => prev.filter(r => r.id !== id && r.receiptNo !== id));
+    const success = await deleteReceiptFromFirestore(id, target?.receiptNo);
     return success;
   };
 

@@ -514,6 +514,7 @@ export async function updateSystemConfig(config: SystemConfig): Promise<boolean>
 }
 
 const LOCAL_RECEIPTS_KEY = 'alumni_kkbs_receipts_cache';
+const LOCAL_DELETED_RECEIPTS_KEY = 'alumni_kkbs_deleted_receipts_cache';
 
 const getLocalReceipts = (): ProgramReceipt[] => {
   try {
@@ -530,6 +531,21 @@ const setLocalReceipts = (list: ProgramReceipt[]) => {
   } catch {}
 };
 
+const getLocalDeletedReceipts = (): string[] => {
+  try {
+    const raw = localStorage.getItem(LOCAL_DELETED_RECEIPTS_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+};
+
+const setLocalDeletedReceipts = (ids: string[]) => {
+  try {
+    localStorage.setItem(LOCAL_DELETED_RECEIPTS_KEY, JSON.stringify(Array.from(new Set(ids))));
+  } catch {}
+};
+
 /**
  * Real-time listener for Program Receipts
  * Menggunakan dokumen 'receipts' dalam 'alumni-config' yang sah kebenarannya dalam Firestore
@@ -541,8 +557,11 @@ export function subscribeToReceipts(
 ): Unsubscribe {
   const docRef = doc(db, COLLECTIONS.CONFIG, 'receipts');
   
-  // Berikan data setempat dahulu untuk paparan serta-merta tanpa menunggu
-  const cached = getLocalReceipts();
+  // Berikan data setempat dahulu untuk paparan serta-merta tanpa menunggu (kecuali yang telah dipadam)
+  const initialDeleted = new Set(getLocalDeletedReceipts());
+  const cached = getLocalReceipts().filter(
+    r => !initialDeleted.has(r.id) && !initialDeleted.has(r.receiptNo)
+  );
   if (cached.length > 0) {
     onUpdate(cached);
   }
@@ -551,15 +570,30 @@ export function subscribeToReceipts(
     docRef,
     async (snapshot) => {
       let items: ProgramReceipt[] = [];
+      let firestoreDeleted: string[] = [];
       if (snapshot.exists()) {
         const data = snapshot.data();
         if (Array.isArray(data.list)) {
           items = data.list;
         }
+        if (Array.isArray(data.deletedReceiptNos)) {
+          firestoreDeleted = data.deletedReceiptNos;
+        }
       }
 
-      // Gabungkan dengan cache tempatan jika ada item baharu
-      const localItems = getLocalReceipts();
+      // Gabungkan senarai ID/No. Resit yang telah dipadam secara kekal
+      const deletedSet = new Set<string>([...firestoreDeleted, ...getLocalDeletedReceipts()]);
+      if (deletedSet.size > 0) {
+        setLocalDeletedReceipts(Array.from(deletedSet));
+      }
+
+      // Tapis item yang telah dipadam
+      items = items.filter(r => !deletedSet.has(r.id) && !deletedSet.has(r.receiptNo));
+
+      // Gabungkan dengan cache tempatan jika ada item baharu (yang tidak dipadam)
+      const localItems = getLocalReceipts().filter(
+        r => !deletedSet.has(r.id) && !deletedSet.has(r.receiptNo)
+      );
       const existingIds = new Set(items.map(r => r.id || r.receiptNo));
       localItems.forEach(l => {
         if (!existingIds.has(l.id || l.receiptNo)) {
@@ -568,7 +602,7 @@ export function subscribeToReceipts(
         }
       });
 
-      // Pemulihan automatik dari rekod lejar (alumni-transactions) jika wujud resit
+      // Pemulihan automatik dari rekod lejar (alumni-transactions) jika wujud resit (abaikan yang telah dipadam)
       try {
         const txSnap = await getDocs(collection(db, COLLECTIONS.TRANSACTIONS));
         txSnap.forEach(d => {
@@ -578,10 +612,14 @@ export function subscribeToReceipts(
             const rNo = match[1];
             const pName = match[2];
             const progName = match[3];
+            const generatedId = `REC-${t.id || d.id}`;
+            if (deletedSet.has(rNo) || deletedSet.has(generatedId)) {
+              return;
+            }
             const found = items.some(r => r.receiptNo === rNo);
             if (!found) {
               items.push({
-                id: `REC-${t.id || Date.now()}`,
+                id: generatedId,
                 receiptNo: rNo,
                 date: t.date ? t.date.substring(0, 10) : new Date().toISOString().substring(0, 10),
                 payerName: pName,
@@ -611,7 +649,10 @@ export function subscribeToReceipts(
     },
     (err) => {
       console.warn('Warning listening to alumni-config/receipts, using local cache:', err);
-      const fallback = getLocalReceipts();
+      const deletedSet = new Set(getLocalDeletedReceipts());
+      const fallback = getLocalReceipts().filter(
+        r => !deletedSet.has(r.id) && !deletedSet.has(r.receiptNo)
+      );
       if (fallback.length > 0) {
         onUpdate(fallback);
       }
@@ -627,6 +668,12 @@ export async function addOrUpdateReceipt(receipt: ProgramReceipt): Promise<boole
       Object.entries({ ...receipt, id: docId }).filter(([_, v]) => v !== undefined)
     ) as unknown as ProgramReceipt;
 
+    // Pastikan jika nombor resit ini pernah dipadam, ia dikeluarkan dari senarai padam apabila ditambah semula secara manual
+    const localDeleted = getLocalDeletedReceipts().filter(
+      k => k !== cleanReceipt.id && k !== cleanReceipt.receiptNo
+    );
+    setLocalDeletedReceipts(localDeleted);
+
     // 1. Simpan ke local cache serta-merta
     const local = getLocalReceipts();
     const updatedLocal = [cleanReceipt, ...local.filter(r => r.id !== cleanReceipt.id && r.receiptNo !== cleanReceipt.receiptNo)];
@@ -636,11 +683,19 @@ export async function addOrUpdateReceipt(receipt: ProgramReceipt): Promise<boole
     const docRef = doc(db, COLLECTIONS.CONFIG, 'receipts');
     const snap = await getDoc(docRef);
     let currentList: ProgramReceipt[] = [];
-    if (snap.exists() && Array.isArray(snap.data()?.list)) {
-      currentList = snap.data()?.list;
+    let currentDeleted: string[] = [];
+    if (snap.exists()) {
+      const data = snap.data();
+      if (Array.isArray(data?.list)) currentList = data.list;
+      if (Array.isArray(data?.deletedReceiptNos)) currentDeleted = data.deletedReceiptNos;
     }
     const updatedFirestore = [cleanReceipt, ...currentList.filter(r => r.id !== cleanReceipt.id && r.receiptNo !== cleanReceipt.receiptNo)];
-    await setDoc(docRef, { list: updatedFirestore, updatedAt: new Date().toISOString() }, { merge: true });
+    const updatedDeleted = currentDeleted.filter(k => k !== cleanReceipt.id && k !== cleanReceipt.receiptNo);
+    await setDoc(
+      docRef,
+      { list: updatedFirestore, deletedReceiptNos: updatedDeleted, updatedAt: new Date().toISOString() },
+      { merge: true }
+    );
     
     return true;
   } catch (err) {
@@ -649,21 +704,47 @@ export async function addOrUpdateReceipt(receipt: ProgramReceipt): Promise<boole
   }
 }
 
-export async function deleteReceiptFromFirestore(id: string): Promise<boolean> {
+export async function deleteReceiptFromFirestore(id: string, receiptNo?: string): Promise<boolean> {
   try {
-    // 1. Padam dari local cache
+    // 1. Kenal pasti semua kunci (id & receiptNo) untuk dipadam secara kekal
     const local = getLocalReceipts();
-    const updatedLocal = local.filter(r => r.id !== id && r.receiptNo !== id);
+    const matchedLocal = local.find(r => r.id === id || r.receiptNo === id || (receiptNo && r.receiptNo === receiptNo));
+    const keysToDelete = [id, receiptNo, matchedLocal?.id, matchedLocal?.receiptNo].filter(
+      (v): v is string => Boolean(v && v.trim())
+    );
+
+    const updatedDeletedLocal = Array.from(new Set([...getLocalDeletedReceipts(), ...keysToDelete]));
+    setLocalDeletedReceipts(updatedDeletedLocal);
+
+    // 2. Padam dari local cache
+    const deleteSet = new Set(updatedDeletedLocal);
+    const updatedLocal = local.filter(r => !deleteSet.has(r.id) && !deleteSet.has(r.receiptNo));
     setLocalReceipts(updatedLocal);
 
-    // 2. Padam dari Firestore
+    // 3. Padam dari Firestore & rekodkan dalam deletedReceiptNos supaya tidak dipulihkan semula
     const docRef = doc(db, COLLECTIONS.CONFIG, 'receipts');
     const snap = await getDoc(docRef);
-    if (snap.exists() && Array.isArray(snap.data()?.list)) {
-      const currentList: ProgramReceipt[] = snap.data()?.list;
-      const updatedFirestore = currentList.filter(r => r.id !== id && r.receiptNo !== id);
-      await setDoc(docRef, { list: updatedFirestore, updatedAt: new Date().toISOString() }, { merge: true });
+    let currentList: ProgramReceipt[] = [];
+    let currentDeleted: string[] = [];
+    if (snap.exists()) {
+      const data = snap.data();
+      if (Array.isArray(data?.list)) currentList = data.list;
+      if (Array.isArray(data?.deletedReceiptNos)) currentDeleted = data.deletedReceiptNos;
     }
+
+    const matchedRemote = currentList.find(r => r.id === id || r.receiptNo === id || (receiptNo && r.receiptNo === receiptNo));
+    if (matchedRemote?.id) deleteSet.add(matchedRemote.id);
+    if (matchedRemote?.receiptNo) deleteSet.add(matchedRemote.receiptNo);
+
+    const mergedDeleted = Array.from(new Set([...currentDeleted, ...Array.from(deleteSet)]));
+    setLocalDeletedReceipts(mergedDeleted);
+
+    const updatedFirestore = currentList.filter(r => !deleteSet.has(r.id) && !deleteSet.has(r.receiptNo));
+    await setDoc(
+      docRef,
+      { list: updatedFirestore, deletedReceiptNos: mergedDeleted, updatedAt: new Date().toISOString() },
+      { merge: true }
+    );
     return true;
   } catch (err) {
     console.error('Error deleting program receipt from Firestore:', err);
