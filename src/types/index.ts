@@ -70,6 +70,7 @@ export interface HomecomingRegistration {
   pax12Plus: number;
   pax5To11: number;
   pax4Below: number;
+  retroTables?: number;
   totalPax: number;
   grossAmount?: number;
   discountAmount?: number;

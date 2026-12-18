@@ -56,6 +56,8 @@ const BANK_DETAILS = {
 const PRICE_12_PLUS = 90;
 const PRICE_5_TO_11 = 45;
 const PRICE_4_BELOW = 0;
+const PRICE_RETRO_TABLE = 800;
+const PAX_PER_RETRO_TABLE = 10;
 const JK_DISCOUNT_AMOUNT = 45;
 
 // Helper: Normalisasi nama untuk perbandingan tepat & fleksibel
@@ -258,6 +260,7 @@ export const HomecomingRegistration: React.FC<HomecomingRegistrationProps> = ({
   const [pax12Plus, setPax12Plus] = useState<number>(1);
   const [pax5To11, setPax5To11] = useState<number>(0);
   const [pax4Below, setPax4Below] = useState<number>(0);
+  const [retroTables, setRetroTables] = useState<number>(0);
 
   // Proof Upload State
   const [proofFile, setProofFile] = useState<File | null>(null);
@@ -313,8 +316,9 @@ export const HomecomingRegistration: React.FC<HomecomingRegistrationProps> = ({
   const subtotal12Plus = pax12Plus * PRICE_12_PLUS;
   const subtotal5To11 = pax5To11 * PRICE_5_TO_11;
   const subtotal4Below = pax4Below * PRICE_4_BELOW;
-  const totalPax = pax12Plus + pax5To11 + pax4Below;
-  const grossAmount = subtotal12Plus + subtotal5To11 + subtotal4Below;
+  const subtotalRetroTable = retroTables * PRICE_RETRO_TABLE;
+  const totalPax = pax12Plus + pax5To11 + pax4Below + retroTables * PAX_PER_RETRO_TABLE;
+  const grossAmount = subtotal12Plus + subtotal5To11 + subtotal4Below + subtotalRetroTable;
 
   // Potongan RM45 jika penama dalam tetapan JK Persatuan
   const jkDiscount = matchedJk ? Math.min(grossAmount, JK_DISCOUNT_AMOUNT) : 0;
@@ -546,6 +550,11 @@ export const HomecomingRegistration: React.FC<HomecomingRegistrationProps> = ({
       if (pax12Plus > 0) paxParts.push(`12 tahun ke atas: ${pax12Plus} pax (RM${(pax12Plus * PRICE_12_PLUS).toFixed(2)})`);
       if (pax5To11 > 0) paxParts.push(`5-11 tahun: ${pax5To11} pax (RM${(pax5To11 * PRICE_5_TO_11).toFixed(2)})`);
       if (pax4Below > 0) paxParts.push(`4 tahun ke bawah: ${pax4Below} pax (Percuma)`);
+      if (retroTables > 0) {
+        paxParts.push(
+          `Retro Super Deal (1 Meja 10 Pax): ${retroTables} meja / ${retroTables * PAX_PER_RETRO_TABLE} pax (RM${(retroTables * PRICE_RETRO_TABLE).toFixed(2)})`
+        );
+      }
       if (jkDiscount > 0 && matchedJk) {
         paxParts.push(`Potongan JK Persatuan [${matchedJk.position}]: -RM${jkDiscount.toFixed(2)}`);
       }
@@ -602,6 +611,7 @@ export const HomecomingRegistration: React.FC<HomecomingRegistrationProps> = ({
         pax12Plus,
         pax5To11,
         pax4Below,
+        retroTables,
         totalPax,
         grossAmount,
         discountAmount: jkDiscount,
@@ -644,6 +654,7 @@ export const HomecomingRegistration: React.FC<HomecomingRegistrationProps> = ({
       setPax12Plus(1);
       setPax5To11(0);
       setPax4Below(0);
+      setRetroTables(0);
     } catch (err: any) {
       setSubmitError(err?.message || 'Ralat semasa memproses pendaftaran. Sila cuba lagi.');
     } finally {
@@ -685,6 +696,11 @@ export const HomecomingRegistration: React.FC<HomecomingRegistrationProps> = ({
     if (reg.pax12Plus > 0) paxParts.push(`12 tahun ke atas: ${reg.pax12Plus} pax (RM${(reg.pax12Plus * PRICE_12_PLUS).toFixed(2)})`);
     if (reg.pax5To11 > 0) paxParts.push(`5-11 tahun: ${reg.pax5To11} pax (RM${(reg.pax5To11 * PRICE_5_TO_11).toFixed(2)})`);
     if (reg.pax4Below > 0) paxParts.push(`4 tahun ke bawah: ${reg.pax4Below} pax (Percuma)`);
+    if (reg.retroTables && reg.retroTables > 0) {
+      paxParts.push(
+        `Retro Super Deal (1 Meja 10 Pax): ${reg.retroTables} meja / ${reg.retroTables * PAX_PER_RETRO_TABLE} pax (RM${(reg.retroTables * PRICE_RETRO_TABLE).toFixed(2)})`
+      );
+    }
     if (reg.discountAmount && reg.discountAmount > 0) {
       paxParts.push(`Potongan JK Persatuan${reg.jkPosition ? ` [${reg.jkPosition}]` : ''}: -RM${reg.discountAmount.toFixed(2)}`);
     }
@@ -719,6 +735,7 @@ export const HomecomingRegistration: React.FC<HomecomingRegistrationProps> = ({
         acc.totalPax12Plus += Number(r.pax12Plus || 0);
         acc.totalPax5To11 += Number(r.pax5To11 || 0);
         acc.totalPax4Below += Number(r.pax4Below || 0);
+        acc.totalRetroTables += Number(r.retroTables || 0);
         acc.totalAmount += Number(r.totalAmount || 0);
         acc.totalDiscount += Number(r.discountAmount || 0);
         if (r.participantType === 'Alumni') acc.alumniCount += 1;
@@ -732,6 +749,7 @@ export const HomecomingRegistration: React.FC<HomecomingRegistrationProps> = ({
         totalPax12Plus: 0,
         totalPax5To11: 0,
         totalPax4Below: 0,
+        totalRetroTables: 0,
         totalAmount: 0,
         totalDiscount: 0,
         alumniCount: 0,
@@ -1227,6 +1245,50 @@ export const HomecomingRegistration: React.FC<HomecomingRegistrationProps> = ({
                         </span>
                       </div>
                     </div>
+
+                    {/* Retro Super Deal (1 Meja 10 Pax) */}
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl border-2 border-amber-300 bg-gradient-to-r from-amber-50 via-yellow-50/70 to-orange-50 shadow-xs">
+                      <div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h4 className="text-sm font-black text-amber-950">Retro Super Deal (1 Meja 10 Pax)</h4>
+                          <span className="px-2 py-0.5 rounded-full bg-amber-500 text-white text-[9px] font-black uppercase tracking-wider">
+                            Pakej Meja
+                          </span>
+                        </div>
+                        <p className="text-xs font-extrabold text-amber-700 mt-0.5">
+                          RM {PRICE_RETRO_TABLE.toFixed(2)}/meja
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-3 justify-between sm:justify-end">
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => updatePax(setRetroTables, -1)}
+                            className="w-8 h-8 rounded-lg bg-white border border-amber-300 flex items-center justify-center text-amber-900 hover:bg-amber-100 cursor-pointer"
+                          >
+                            <Minus className="w-3.5 h-3.5" />
+                          </button>
+                          <input
+                            type="number"
+                            min={0}
+                            max={20}
+                            value={retroTables}
+                            onChange={(e) => setRetroTables(Math.max(0, Number(e.target.value) || 0))}
+                            className="w-14 text-center bg-white border border-amber-300 rounded-lg py-1.5 text-sm font-black text-amber-950"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => updatePax(setRetroTables, 1)}
+                            className="w-8 h-8 rounded-lg bg-amber-600 text-white flex items-center justify-center hover:bg-amber-700 cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                        <span className="w-24 text-right text-sm font-black text-amber-900">
+                          RM {subtotalRetroTable.toFixed(2)}
+                        </span>
+                      </div>
+                    </div>
                   </div>
                 </div>
 
@@ -1266,6 +1328,14 @@ export const HomecomingRegistration: React.FC<HomecomingRegistrationProps> = ({
                       <span>4 Tahun ke Bawah ({pax4Below} pax)</span>
                       <strong className="text-emerald-700">Percuma</strong>
                     </div>
+                    {retroTables > 0 && (
+                      <div className="flex justify-between text-amber-800 font-semibold">
+                        <span>
+                          Retro Super Deal ({retroTables} meja × RM800 • {retroTables * PAX_PER_RETRO_TABLE} pax)
+                        </span>
+                        <strong className="text-amber-900">RM {subtotalRetroTable.toFixed(2)}</strong>
+                      </div>
+                    )}
 
                     {/* Potongan Khas JK Persatuan */}
                     {matchedJk && (
@@ -1516,7 +1586,7 @@ export const HomecomingRegistration: React.FC<HomecomingRegistrationProps> = ({
             </div>
 
             {/* Pecahan Pax Mengikut Kategori Umur */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
               <div className="bg-blue-50/70 border border-blue-200/80 p-3.5 rounded-2xl flex items-center justify-between shadow-2xs">
                 <div>
                   <span className="text-[10px] font-black uppercase tracking-wider text-blue-700">
@@ -1553,6 +1623,19 @@ export const HomecomingRegistration: React.FC<HomecomingRegistrationProps> = ({
                 <div className="text-right">
                   <span className="text-xl font-black text-emerald-900">{stats.totalPax4Below}</span>
                   <span className="text-xs font-bold text-emerald-700 ml-1">pax</span>
+                </div>
+              </div>
+
+              <div className="bg-amber-50/80 border border-amber-200/90 p-3.5 rounded-2xl flex items-center justify-between shadow-2xs">
+                <div>
+                  <span className="text-[10px] font-black uppercase tracking-wider text-amber-800">
+                    Retro Super Deal
+                  </span>
+                  <div className="text-xs font-bold text-slate-500">RM 800.00 / meja (10 pax)</div>
+                </div>
+                <div className="text-right">
+                  <span className="text-xl font-black text-amber-950">{stats.totalRetroTables}</span>
+                  <span className="text-xs font-bold text-amber-800 ml-1">meja</span>
                 </div>
               </div>
             </div>
@@ -1597,6 +1680,10 @@ export const HomecomingRegistration: React.FC<HomecomingRegistrationProps> = ({
                         <th className="py-3 px-3 text-center bg-emerald-50/60 text-emerald-900">
                           4 Tahun ke Bawah
                           <div className="text-[9px] font-bold text-emerald-600 lowercase tracking-normal">(Percuma)</div>
+                        </th>
+                        <th className="py-3 px-3 text-center bg-amber-50/70 text-amber-900">
+                          Retro Super Deal
+                          <div className="text-[9px] font-bold text-amber-700 lowercase tracking-normal">(1 Meja 10 Pax)</div>
                         </th>
                         <th className="py-3 px-3 text-center font-black">Jumlah Pax</th>
                         <th className="py-3 px-3.5">Jumlah Bayaran</th>
@@ -1643,6 +1730,11 @@ export const HomecomingRegistration: React.FC<HomecomingRegistrationProps> = ({
                           <td className="py-3 px-3 text-center bg-emerald-50/20">
                             <span className="inline-block min-w-6 text-center font-extrabold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-lg text-xs">
                               {reg.pax4Below ?? 0}
+                            </span>
+                          </td>
+                          <td className="py-3 px-3 text-center bg-amber-50/20">
+                            <span className="inline-block min-w-6 text-center font-extrabold text-amber-800 bg-amber-50 px-2 py-0.5 rounded-lg text-xs">
+                              {reg.retroTables ?? 0}
                             </span>
                           </td>
                           <td className="py-3 px-3 text-center">
@@ -1718,6 +1810,9 @@ export const HomecomingRegistration: React.FC<HomecomingRegistrationProps> = ({
                         </td>
                         <td className="py-3.5 px-3 text-center text-emerald-700 font-black bg-emerald-50/60 text-xs">
                           {stats.totalPax4Below}
+                        </td>
+                        <td className="py-3.5 px-3 text-center text-amber-800 font-black bg-amber-50/60 text-xs">
+                          {stats.totalRetroTables} meja
                         </td>
                         <td className="py-3.5 px-3 text-center font-black text-slate-900 bg-slate-100 text-xs">
                           {stats.totalPax}
